@@ -3,6 +3,7 @@ project(mftsearch LANGUAGES C RC)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(mftsearch WIN32 main.c index.c bar.c tray.c menu.c ui.c mftsearch.rc)
 target_compile_definitions(mftsearch PRIVATE UNICODE _UNICODE)
