@@ -278,7 +278,7 @@ static void on_create(HWND hwnd)
                              hwnd, (HMENU)(INT_PTR)ID_EDIT, GetModuleHandleW(NULL), NULL);
     SendMessageW(g_edit, WM_SETFONT, (WPARAM)g_font_edit, TRUE);
     SendMessageW(g_edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
-    SendMessageW(g_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"Indexing...");
+    SendMessageW(g_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"Search files");
     SetWindowSubclass(g_edit, edit_proc, 1, 0);
 
     g_taskbar_msg = RegisterWindowMessageW(L"TaskbarCreated");
@@ -452,7 +452,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_APP_DONE: {
         g_ready = TRUE;
-        SendMessageW(g_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"Search files");
         wchar_t tip[64];
         swprintf(tip, 64, L"mftsearch - %u files", index_count());
         tray_set_tip(tip);
