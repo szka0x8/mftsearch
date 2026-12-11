@@ -1,5 +1,6 @@
 #include "tray.h"
 #include "bar.h"
+#include "menu.h"
 #include <shellapi.h>
 #include <commctrl.h>
 #include <wchar.h>
@@ -122,16 +123,14 @@ void tray_menu(void)
 {
     POINT pt;
     GetCursorPos(&pt);
-    HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, CMD_SHOW, L"Search\tAlt+Shift+Space");
-    AppendMenuW(menu, MF_STRING | (autostart_enabled() ? MF_CHECKED : 0), CMD_AUTOSTART, L"Start with Windows");
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, CMD_EXIT, L"Exit");
 
-    SetForegroundWindow(g_hwnd);
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_hwnd, NULL);
-    PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    DestroyMenu(menu);
+    MenuItem items[] = {
+        { L"Search", L"Alt+Shift+Space", CMD_SHOW, FALSE },
+        { L"Start with Windows", NULL, CMD_AUTOSTART, autostart_enabled() },
+        { NULL, NULL, 0, FALSE },
+        { L"Exit", NULL, CMD_EXIT, FALSE },
+    };
+    int cmd = menu_run(pt, items, ARRAYSIZE(items));
 
     if (cmd == CMD_SHOW)
         bar_show();

@@ -197,7 +197,6 @@ static BOOL name_is_junk(const Entry *e, const Entry *parent)
     if (!parent)
         return FALSE;
 
-    // these only count in their windows spots, not when the user has own folders with the name
     const wchar_t *pn = g_lower + parent->name_off;
     if (wcscmp(name, L"temp") == 0)
         return wcscmp(pn, L"local") == 0 || wcscmp(pn, L"windows") == 0;
@@ -376,7 +375,6 @@ static BOOL poll_volume(Volume *v)
 
         DWORD bytes = 0;
         if (!DeviceIoControl(v->handle, FSCTL_READ_USN_JOURNAL, &rd, sizeof(rd), g_buf, BUF_SIZE, &bytes, NULL)) {
-            // journal wrapped or got recreated, continue from its current end
             USN_JOURNAL_DATA_V0 jd;
             DWORD jb;
             if (DeviceIoControl(v->handle, FSCTL_QUERY_USN_JOURNAL, NULL, 0, &jd, sizeof(jd), &jb, NULL)) {
@@ -519,12 +517,10 @@ uint32_t index_search(const wchar_t *query, uint32_t scope)
     if (nt == 0)
         return scope == NO_IDX ? 0 : list_children(scope);
 
-    // inside a junk folder the user asked for it, so don't filter junk there
     uint8_t skip = F_DELETED | F_HIDDEN_SYS;
     if (scope == NO_IDX || !(g_entries[scope].flags & F_JUNK))
         skip |= F_JUNK;
 
-    // key: tier (prefix match first, then apps) | name length | index
     uint32_t n = 0;
     size_t first_len = wcslen(tok[0]);
     for (uint32_t i = 0; i < g_count; i++) {

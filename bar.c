@@ -1,6 +1,7 @@
 #include "bar.h"
 #include "index.h"
 #include "tray.h"
+#include "ui.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -25,17 +26,6 @@
 #define ROW_H    46
 #define LIST_PAD 6
 #define MAX_ROWS 8
-
-#define CLR_BG     RGB(43, 42, 39)
-#define CLR_BORDER RGB(78, 76, 71)
-#define CLR_SEL    RGB(62, 60, 56)
-#define CLR_TEXT   RGB(236, 234, 229)
-#define CLR_DIM    RGB(150, 147, 140)
-
-#define DWMA_DARK    20
-#define DWMA_CORNER  33
-#define DWMA_BORDER  34
-#define CORNER_ROUND 2
 
 #define GLYPH_SEARCH  L"\xE721"
 #define GLYPH_CHEVRON L"\xE76C"
@@ -218,7 +208,6 @@ static void open_sel(int how)
     if (how == OPEN_COPY) {
         copy_text(g_path);
     } else {
-        // going through explorer so things open unelevated
         BOOL select = how == OPEN_FOLDER && !dir;
         swprintf(g_args, PATH_CAP + 16, select ? L"/select,\"%ls\"" : L"\"%ls\"", g_path);
         ShellExecuteW(NULL, NULL, L"explorer.exe", g_args, NULL, SW_SHOWNORMAL);
@@ -294,46 +283,18 @@ static LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_P
     return DefSubclassProc(h, msg, wp, lp);
 }
 
-static HFONT make_font(int px, const wchar_t *face)
-{
-    return CreateFontW(-s(px), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
-}
-
-static HFONT make_icon_font(HDC dc, int px)
-{
-    // win11 has fluent icons, win10 only mdl2, same codepoints
-    static const wchar_t *faces[] = { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" };
-    for (int i = 0; i < 2; i++) {
-        HFONT f = make_font(px, faces[i]);
-        HGDIOBJ old = SelectObject(dc, f);
-        wchar_t got[LF_FACESIZE];
-        GetTextFaceW(dc, LF_FACESIZE, got);
-        SelectObject(dc, old);
-        if (wcscmp(got, faces[i]) == 0)
-            return f;
-        DeleteObject(f);
-    }
-    return NULL;
-}
-
 static void on_create(HWND hwnd)
 {
     g_hwnd = hwnd;
     g_bg_brush = CreateSolidBrush(CLR_BG);
-    g_font_edit = make_font(17, L"Segoe UI");
-    g_font_name = make_font(14, L"Segoe UI");
-    g_font_path = make_font(12, L"Segoe UI");
+    g_font_edit = ui_font(s(17));
+    g_font_name = ui_font(s(14));
+    g_font_path = ui_font(s(12));
+    g_font_icon = ui_icon_font(s(16));
 
-    BOOL dark = TRUE;
-    DWORD corner = CORNER_ROUND;
-    COLORREF border = CLR_BORDER;
-    DwmSetWindowAttribute(hwnd, DWMA_DARK, &dark, sizeof(dark));
-    DwmSetWindowAttribute(hwnd, DWMA_CORNER, &corner, sizeof(corner));
-    DwmSetWindowAttribute(hwnd, DWMA_BORDER, &border, sizeof(border));
+    ui_style_window(hwnd, CORNER_ROUND);
 
     HDC dc = GetDC(hwnd);
-    g_font_icon = make_icon_font(dc, 16);
     HGDIOBJ old = SelectObject(dc, g_font_edit);
     TEXTMETRICW tm;
     GetTextMetricsW(dc, &tm);
@@ -360,20 +321,14 @@ static void on_create(HWND hwnd)
                     L"mftsearch", MB_ICONWARNING);
 }
 
-static void draw_row(HDC dc, uint32_t ri, int y, int w)
+static void draw_row(Canvas *cv, uint32_t ri, int y, int w)
 {
+    HDC dc = cv->dc;
     uint32_t idx = index_result(ri);
     int rh = s(ROW_H);
 
-    if (ri == g_sel) {
-        HBRUSH b = CreateSolidBrush(CLR_SEL);
-        HGDIOBJ ob = SelectObject(dc, b);
-        HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
-        RoundRect(dc, s(6), y, w - s(6) + 1, y + rh + 1, s(10), s(10));
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(b);
-    }
+    if (ri == g_sel)
+        canvas_round_rect(cv, (float)s(6), (float)y, (float)(w - s(6)), (float)(y + rh), (float)s(6), CLR_SEL);
 
     index_path(idx, TRUE, g_path, PATH_CAP);
     SHFILEINFOW sfi = { 0 };
@@ -414,13 +369,12 @@ static void on_paint(HWND hwnd)
     RECT rc;
     GetClientRect(hwnd, &rc);
 
-    HDC dc = CreateCompatibleDC(hdc);
-    HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
-    HGDIOBJ old_bmp = SelectObject(dc, bmp);
-    HGDIOBJ old_font = SelectObject(dc, g_font_name);
-    SetBkMode(dc, TRANSPARENT);
-
-    FillRect(dc, &rc, g_bg_brush);
+    Canvas cv;
+    if (!canvas_begin(&cv, hdc, rc.right, rc.bottom, CLR_BG)) {
+        EndPaint(hwnd, &ps);
+        return;
+    }
+    HDC dc = cv.dc;
 
     if (g_font_icon) {
         RECT ir = { s(16), 0, s(40), s(BAR_H) };
@@ -431,13 +385,7 @@ static void on_paint(HWND hwnd)
 
     if (g_scope != INDEX_NONE) {
         int cx = edit_base_x(), ch = s(28), cy = (s(BAR_H) - ch) / 2;
-        HBRUSH b = CreateSolidBrush(CLR_SEL);
-        HGDIOBJ ob = SelectObject(dc, b);
-        HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
-        RoundRect(dc, cx, cy, cx + g_chip_w + 1, cy + ch + 1, s(8), s(8));
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(b);
+        canvas_round_rect(&cv, (float)cx, (float)cy, (float)(cx + g_chip_w), (float)(cy + ch), (float)s(6), CLR_SEL);
 
         uint16_t len;
         const wchar_t *name = index_name(g_scope, &len);
@@ -454,14 +402,10 @@ static void on_paint(HWND hwnd)
         DeleteObject(lb);
 
         for (uint32_t i = 0; i < g_vis && g_top + i < g_result_count; i++)
-            draw_row(dc, g_top + i, list_top() + (int)i * s(ROW_H), rc.right);
+            draw_row(&cv, g_top + i, list_top() + (int)i * s(ROW_H), rc.right);
     }
 
-    BitBlt(hdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old_font);
-    SelectObject(dc, old_bmp);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    canvas_end(&cv, hdc);
     EndPaint(hwnd, &ps);
 }
 
@@ -504,7 +448,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             run_search();
         } else if (wp == ID_POLL && index_poll()) {
             update_tip();
-            // only refresh visible results when the user isn't navigating them
             if (IsWindowVisible(hwnd) && g_sel == 0 && g_top == 0)
                 run_search();
         }
