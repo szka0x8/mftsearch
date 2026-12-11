@@ -464,7 +464,39 @@ static int cmp_key(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-uint32_t index_search(const wchar_t *query)
+static BOOL in_scope(uint32_t i, uint32_t scope)
+{
+    uint32_t p = g_entries[i].parent;
+    for (int d = 0; p != NO_IDX && d < 256; d++) {
+        if (p == scope)
+            return TRUE;
+        p = g_entries[p].parent;
+    }
+    return FALSE;
+}
+
+static int cmp_browse(const void *a, const void *b)
+{
+    const Entry *x = &g_entries[*(const uint32_t *)a], *y = &g_entries[*(const uint32_t *)b];
+    int xd = (x->flags & F_DIR) != 0, yd = (y->flags & F_DIR) != 0;
+    if (xd != yd)
+        return yd - xd;
+    return wcscmp(g_lower + x->name_off, g_lower + y->name_off);
+}
+
+static uint32_t list_children(uint32_t scope)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < g_count; i++) {
+        const Entry *e = &g_entries[i];
+        if (e->parent == scope && !(e->flags & (F_DELETED | F_HIDDEN_SYS)))
+            g_results[n++] = i;
+    }
+    qsort(g_results, n, sizeof(uint32_t), cmp_browse);
+    return n;
+}
+
+uint32_t index_search(const wchar_t *query, uint32_t scope)
 {
     if (!g_results)
         return 0;
@@ -485,20 +517,27 @@ uint32_t index_search(const wchar_t *query)
             p++;
     }
     if (nt == 0)
-        return 0;
+        return scope == NO_IDX ? 0 : list_children(scope);
+
+    // inside a junk folder the user asked for it, so don't filter junk there
+    uint8_t skip = F_DELETED | F_HIDDEN_SYS;
+    if (scope == NO_IDX || !(g_entries[scope].flags & F_JUNK))
+        skip |= F_JUNK;
 
     // key: tier (prefix match first, then apps) | name length | index
     uint32_t n = 0;
     size_t first_len = wcslen(tok[0]);
     for (uint32_t i = 0; i < g_count; i++) {
         const Entry *e = &g_entries[i];
-        if (e->flags & (F_DELETED | F_JUNK | F_HIDDEN_SYS))
+        if (e->flags & skip)
             continue;
         const wchar_t *name = g_lower + e->name_off;
         int t = 0;
         while (t < nt && wcsstr(name, tok[t]))
             t++;
         if (t != nt)
+            continue;
+        if (scope != NO_IDX && !in_scope(i, scope))
             continue;
         uint64_t not_prefix = wcsncmp(name, tok[0], first_len) == 0 ? 0 : 1;
         uint64_t not_app = (e->flags & F_APP) ? 0 : 1;
@@ -510,6 +549,16 @@ uint32_t index_search(const wchar_t *query)
     for (uint32_t i = 0; i < n; i++)
         g_results[i] = (uint32_t)g_keys[i];
     return n;
+}
+
+BOOL index_is_dir(uint32_t idx)
+{
+    return (g_entries[idx].flags & F_DIR) != 0;
+}
+
+uint32_t index_parent(uint32_t idx)
+{
+    return g_entries[idx].parent;
 }
 
 uint32_t index_result(uint32_t i)

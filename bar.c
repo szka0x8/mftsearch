@@ -37,7 +37,8 @@
 #define DWMA_BORDER  34
 #define CORNER_ROUND 2
 
-#define GLYPH_SEARCH L"\xE721"
+#define GLYPH_SEARCH  L"\xE721"
+#define GLYPH_CHEVRON L"\xE76C"
 
 static HWND   g_hwnd, g_edit;
 static HFONT  g_font_edit, g_font_name, g_font_path, g_font_icon;
@@ -45,6 +46,8 @@ static HBRUSH g_bg_brush;
 static UINT   g_dpi = 96;
 static UINT   g_taskbar_msg;
 static BOOL   g_ready;
+static uint32_t g_scope = INDEX_NONE;
+static int    g_edit_y, g_edit_h, g_chip_w;
 
 static uint32_t g_result_count, g_sel, g_top, g_vis;
 static POINT    g_last_mouse;
@@ -75,7 +78,7 @@ static void run_search(void)
     wchar_t q[512];
     GetWindowTextW(g_edit, q, 512);
 
-    g_result_count = g_ready ? index_search(q) : 0;
+    g_result_count = g_ready ? index_search(q, g_scope) : 0;
     g_sel = 0;
     g_top = 0;
     g_vis = g_result_count < MAX_ROWS ? g_result_count : MAX_ROWS;
@@ -113,6 +116,42 @@ static void scroll_rows(int d)
     InvalidateRect(g_hwnd, NULL, FALSE);
 }
 
+static int edit_base_x(void)
+{
+    return g_font_icon ? s(50) : s(20);
+}
+
+static void layout_edit(void)
+{
+    int x = edit_base_x();
+    g_chip_w = 0;
+    if (g_scope != INDEX_NONE) {
+        uint16_t len;
+        const wchar_t *name = index_name(g_scope, &len);
+        HDC dc = GetDC(g_hwnd);
+        HGDIOBJ old = SelectObject(dc, g_font_name);
+        SIZE sz;
+        GetTextExtentPoint32W(dc, name, len, &sz);
+        SelectObject(dc, old);
+        ReleaseDC(g_hwnd, dc);
+        g_chip_w = sz.cx + s(20);
+        if (g_chip_w > s(220))
+            g_chip_w = s(220);
+        x += g_chip_w + s(8);
+    }
+    MoveWindow(g_edit, x, g_edit_y, s(BAR_W) - x - s(18), g_edit_h, TRUE);
+}
+
+static void set_scope(uint32_t scope)
+{
+    g_scope = scope;
+    SendMessageW(g_edit, EM_SETCUEBANNER, TRUE, (LPARAM)(scope == INDEX_NONE ? L"Search files" : L"Filter"));
+    SetWindowTextW(g_edit, L"");
+    KillTimer(g_hwnd, ID_TIMER);
+    layout_edit();
+    run_search();
+}
+
 static void update_tip(void)
 {
     wchar_t tip[64];
@@ -140,6 +179,8 @@ void bar_show(void)
 static void bar_hide(void)
 {
     ShowWindow(g_hwnd, SW_HIDE);
+    if (g_scope != INDEX_NONE)
+        set_scope(INDEX_NONE);
 }
 
 static void copy_text(const wchar_t *text)
@@ -165,13 +206,21 @@ static void open_sel(int how)
     if (g_sel >= g_result_count)
         return;
 
-    index_path(index_result(g_sel), TRUE, g_path, PATH_CAP);
+    uint32_t idx = index_result(g_sel);
+    BOOL dir = index_is_dir(idx);
+    if (how == OPEN_FILE && dir) {
+        set_scope(idx);
+        return;
+    }
+
+    index_path(idx, TRUE, g_path, PATH_CAP);
 
     if (how == OPEN_COPY) {
         copy_text(g_path);
     } else {
         // going through explorer so things open unelevated
-        swprintf(g_args, PATH_CAP + 16, how == OPEN_FOLDER ? L"/select,\"%ls\"" : L"\"%ls\"", g_path);
+        BOOL select = how == OPEN_FOLDER && !dir;
+        swprintf(g_args, PATH_CAP + 16, select ? L"/select,\"%ls\"" : L"\"%ls\"", g_path);
         ShellExecuteW(NULL, NULL, L"explorer.exe", g_args, NULL, SW_SHOWNORMAL);
     }
     bar_hide();
@@ -207,7 +256,18 @@ static LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_P
         case VK_UP:     move_sel(-1); return 0;
         case VK_NEXT:   move_sel(MAX_ROWS); return 0;
         case VK_PRIOR:  move_sel(-MAX_ROWS); return 0;
-        case VK_ESCAPE: bar_hide(); return 0;
+        case VK_ESCAPE:
+            if (g_scope != INDEX_NONE)
+                set_scope(INDEX_NONE);
+            else
+                bar_hide();
+            return 0;
+        case VK_BACK:
+            if (g_scope != INDEX_NONE && GetWindowTextLengthW(h) == 0) {
+                set_scope(index_parent(g_scope));
+                return 0;
+            }
+            break;
         case VK_RETURN: open_sel(ctrl ? OPEN_FOLDER : OPEN_FILE); return 0;
         case 'C':
             if (ctrl && shift) {
@@ -280,10 +340,11 @@ static void on_create(HWND hwnd)
     SelectObject(dc, old);
     ReleaseDC(hwnd, dc);
 
-    int eh = tm.tmHeight + s(2);
-    int ex = g_font_icon ? s(50) : s(20);
+    g_edit_h = tm.tmHeight + s(2);
+    g_edit_y = (s(BAR_H) - g_edit_h) / 2;
+    int ex = edit_base_x();
     g_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                             ex, (s(BAR_H) - eh) / 2, s(BAR_W) - ex - s(18), eh,
+                             ex, g_edit_y, s(BAR_W) - ex - s(18), g_edit_h,
                              hwnd, (HMENU)(INT_PTR)ID_EDIT, GetModuleHandleW(NULL), NULL);
     SendMessageW(g_edit, WM_SETFONT, (WPARAM)g_font_edit, TRUE);
     SendMessageW(g_edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
@@ -322,9 +383,18 @@ static void draw_row(HDC dc, uint32_t ri, int y, int w)
         ImageList_Draw(il, sfi.iIcon, dc, s(20), y + (rh - ic) / 2, ILD_TRANSPARENT);
     }
 
+    int right = w - s(18);
+    if (index_is_dir(idx) && g_font_icon) {
+        RECT cr = { w - s(42), y, w - s(18), y + rh };
+        SelectObject(dc, g_font_icon);
+        SetTextColor(dc, CLR_DIM);
+        DrawTextW(dc, GLYPH_CHEVRON, 1, &cr, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        right = w - s(46);
+    }
+
     uint16_t len;
     const wchar_t *name = index_name(idx, &len);
-    RECT r = { s(50), y + s(5), w - s(18), y + s(25) };
+    RECT r = { s(50), y + s(5), right, y + s(25) };
     SelectObject(dc, g_font_name);
     SetTextColor(dc, CLR_TEXT);
     DrawTextW(dc, name, len, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -357,6 +427,24 @@ static void on_paint(HWND hwnd)
         SelectObject(dc, g_font_icon);
         SetTextColor(dc, CLR_DIM);
         DrawTextW(dc, GLYPH_SEARCH, 1, &ir, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    }
+
+    if (g_scope != INDEX_NONE) {
+        int cx = edit_base_x(), ch = s(28), cy = (s(BAR_H) - ch) / 2;
+        HBRUSH b = CreateSolidBrush(CLR_SEL);
+        HGDIOBJ ob = SelectObject(dc, b);
+        HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, cx, cy, cx + g_chip_w + 1, cy + ch + 1, s(8), s(8));
+        SelectObject(dc, op);
+        SelectObject(dc, ob);
+        DeleteObject(b);
+
+        uint16_t len;
+        const wchar_t *name = index_name(g_scope, &len);
+        RECT tr = { cx + s(10), cy, cx + g_chip_w - s(10), cy + ch };
+        SelectObject(dc, g_font_name);
+        SetTextColor(dc, CLR_TEXT);
+        DrawTextW(dc, name, len, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
 
     if (g_vis) {
