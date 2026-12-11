@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.20)
+project(mftsearch LANGUAGES C RC)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+add_executable(mftsearch WIN32 main.c mftsearch.rc)
+target_compile_definitions(mftsearch PRIVATE UNICODE _UNICODE)
+target_link_libraries(mftsearch PRIVATE comctl32 shell32 uxtheme ole32)
+target_link_options(mftsearch PRIVATE "/MANIFESTUAC:level='requireAdministrator'")
