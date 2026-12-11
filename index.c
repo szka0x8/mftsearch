@@ -194,11 +194,15 @@ static BOOL name_is_junk(const Entry *e, const Entry *parent)
         if (wcscmp(name, g_junk_dirs[k]) == 0)
             return TRUE;
 
-    // temp only counts under appdata\local or windows
-    if (parent && wcscmp(name, L"temp") == 0) {
-        const wchar_t *pn = g_lower + parent->name_off;
+    if (!parent)
+        return FALSE;
+
+    // these only count in their windows spots, not when the user has own folders with the name
+    const wchar_t *pn = g_lower + parent->name_off;
+    if (wcscmp(name, L"temp") == 0)
         return wcscmp(pn, L"local") == 0 || wcscmp(pn, L"windows") == 0;
-    }
+    if (wcscmp(name, L"recent") == 0)
+        return wcscmp(pn, L"windows") == 0;
     return FALSE;
 }
 
