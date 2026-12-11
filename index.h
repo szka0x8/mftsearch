@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 void index_build(void);
+BOOL index_poll(void);
 uint32_t index_count(void);
 uint32_t index_search(const wchar_t *query);
 uint32_t index_result(uint32_t i);

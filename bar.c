@@ -11,6 +11,7 @@
 
 #define ID_EDIT   100
 #define ID_TIMER  1
+#define ID_POLL   2
 #define ID_HOTKEY 1
 
 #define OPEN_FILE   0
@@ -112,6 +113,13 @@ static void scroll_rows(int d)
     InvalidateRect(g_hwnd, NULL, FALSE);
 }
 
+static void update_tip(void)
+{
+    wchar_t tip[64];
+    swprintf(tip, 64, L"mftsearch - %u files", index_count());
+    tray_set_tip(tip);
+}
+
 void bar_show(void)
 {
     POINT pt;
@@ -122,6 +130,7 @@ void bar_show(void)
     int x = wa.left + (wa.right - wa.left - s(BAR_W)) / 2;
     int y = wa.top + (wa.bottom - wa.top) / 4;
 
+    run_search();
     SetWindowPos(g_hwnd, HWND_TOPMOST, x, y, s(BAR_W), bar_height(g_vis), SWP_SHOWWINDOW);
     SetForegroundWindow(g_hwnd);
     SetFocus(g_edit);
@@ -405,6 +414,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == ID_TIMER) {
             KillTimer(hwnd, ID_TIMER);
             run_search();
+        } else if (wp == ID_POLL && index_poll()) {
+            update_tip();
+            // only refresh visible results when the user isn't navigating them
+            if (IsWindowVisible(hwnd) && g_sel == 0 && g_top == 0)
+                run_search();
         }
         return 0;
     case WM_HOTKEY:
@@ -452,10 +466,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_APP_DONE: {
         g_ready = TRUE;
-        wchar_t tip[64];
-        swprintf(tip, 64, L"mftsearch - %u files", index_count());
-        tray_set_tip(tip);
+        update_tip();
         run_search();
+        SetTimer(hwnd, ID_POLL, 1000, NULL);
         return 0;
     }
     case WM_DESTROY:

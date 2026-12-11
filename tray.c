@@ -1,6 +1,7 @@
 #include "tray.h"
 #include "bar.h"
 #include <shellapi.h>
+#include <commctrl.h>
 #include <wchar.h>
 #include <stdio.h>
 
@@ -9,6 +10,7 @@
 #define CMD_EXIT      302
 
 static HWND g_hwnd;
+static HICON g_icon;
 static wchar_t g_tip[128] = L"mftsearch - indexing";
 
 static void tray_set(DWORD msg)
@@ -18,7 +20,7 @@ static void tray_set(DWORD msg)
     nid.uID = 1;
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_APP_TRAY;
-    nid.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+    nid.hIcon = g_icon;
     lstrcpynW(nid.szTip, g_tip, ARRAYSIZE(nid.szTip));
     Shell_NotifyIconW(msg, &nid);
 }
@@ -26,6 +28,8 @@ static void tray_set(DWORD msg)
 void tray_init(HWND hwnd)
 {
     g_hwnd = hwnd;
+    if (FAILED(LoadIconMetric(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), LIM_SMALL, &g_icon)))
+        g_icon = LoadIconW(NULL, IDI_APPLICATION);
     ChangeWindowMessageFilterEx(hwnd, WM_APP_TRAY, MSGFLT_ALLOW, NULL);
     tray_set(NIM_ADD);
 }
