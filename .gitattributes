@@ -61,3 +61,10 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+###############################################################################
+# hide build files from github language stats
+###############################################################################
+CMakeLists.txt linguist-detectable=false
+*.cmake linguist-detectable=false
+*.rc linguist-detectable=false
